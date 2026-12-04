@@ -158,6 +158,73 @@ from Accounts.models import SecurityGroup
 from SpaceView.models import Workstation
 
 
+# ============================================================
+# SHARED LOCATION / WORKSTATION / PROJECT DROPDOWN DATA
+# ============================================================
+
+def get_location_workstation_data():
+    """
+    Shared dropdown data for Desktop, Laptop and other computer asset
+    detail pages.
+
+    Workstation.floor is the location source in SpaceView.
+    Each workstation carries its Day/Night project allocation.
+    """
+
+    projects = list(
+        SecurityGroup.objects
+        .exclude(project__isnull=True)
+        .exclude(project__exact="")
+        .values_list("project", flat=True)
+        .distinct()
+        .order_by("project")
+    )
+
+    workstations = list(
+        Workstation.objects.filter(
+            is_active=True
+        ).order_by("floor", "workstation_code")
+    )
+
+    workstation_codes = [
+        ws.workstation_code for ws in workstations
+    ]
+
+    workstation_projects = {
+        ws.workstation_code: {
+            "day_project": ws.day_project or "",
+            "night_project": ws.night_project or "",
+        }
+        for ws in workstations
+    }
+
+    # workstation code -> location. Used by the page JavaScript to
+    # filter workstation choices when the asset location changes.
+    workstation_locations = {
+        ws.workstation_code: (ws.floor or "").strip()
+        for ws in workstations
+    }
+
+    # location -> workstation codes. Also useful for location-first
+    # dropdowns and filtering without another database request.
+    location_workstations = {}
+    for ws in workstations:
+        location = (ws.floor or "").strip() or "Unknown"
+        location_workstations.setdefault(location, []).append(
+            ws.workstation_code
+        )
+
+    return {
+        "projects": projects,
+        "workstations": workstations,
+        "workstation_codes": workstation_codes,
+        "workstation_projects": workstation_projects,
+        "workstation_locations": workstation_locations,
+        "location_workstations": location_workstations,
+    }
+
+
+
 def desktop_detail(request, pk):
 
     desktop = get_object_or_404(
@@ -170,10 +237,12 @@ def desktop_detail(request, pk):
     # --------------------------------------------------------
     # MONITORS
     # --------------------------------------------------------
-
-    monitors = Monitor.objects.filter(
-        hostname__iexact=desktop.hostname
-    ).order_by('monitor_id')
+    
+    monitors = Monitor.objects.select_related(
+        "asset"
+    ).filter(
+        monitor_type="EXTERNAL"
+    ).order_by("hostname", "monitor_id")
 
     # --------------------------------------------------------
     # OFFICIAL ASSIGNMENT HISTORY
@@ -195,31 +264,10 @@ def desktop_detail(request, pk):
     ).order_by('-first_seen')
 
     # --------------------------------------------------------
-    # PROJECT DROPDOWNS
+    # LOCATION / WORKSTATION / PROJECT DROPDOWNS
     # --------------------------------------------------------
 
-    projects = list(
-        SecurityGroup.objects
-        .exclude(project__isnull=True)
-        .exclude(project__exact='')
-        .values_list('project', flat=True)
-        .distinct()
-        .order_by('project')
-    )
-
-    # --------------------------------------------------------
-    # WORKSTATION DROPDOWN
-    # --------------------------------------------------------
-
-    workstations = list(
-        Workstation.objects.filter(
-            is_active=True
-        ).order_by('workstation_code')
-    )
-
-    workstation_codes = [
-        ws.workstation_code for ws in workstations
-    ]
+    dropdown_data = get_location_workstation_data()
 
     # --------------------------------------------------------
     # CONTEXT
@@ -232,10 +280,9 @@ def desktop_detail(request, pk):
         'assignments': assignments,
         'detected_users': detected_users,
 
-        # Asset edit modal
-        'projects': projects,
-        'workstations': workstations,
-        'workstation_codes': workstation_codes,
+        # Asset edit modal: location-filtered workstation choices
+        # and automatic Day/Night project selection.
+        **dropdown_data,
     }
 
     return render(
@@ -408,31 +455,10 @@ def laptop_detail(request, pk):
     ).order_by('-first_seen')
 
     # --------------------------------------------------------
-    # PROJECT DROPDOWNS
+    # LOCATION / WORKSTATION / PROJECT DROPDOWNS
     # --------------------------------------------------------
 
-    projects = list(
-        SecurityGroup.objects
-        .exclude(project__isnull=True)
-        .exclude(project__exact='')
-        .values_list('project', flat=True)
-        .distinct()
-        .order_by('project')
-    )
-
-    # --------------------------------------------------------
-    # WORKSTATION DROPDOWN
-    # --------------------------------------------------------
-
-    workstations = list(
-        Workstation.objects.filter(
-            is_active=True
-        ).order_by('workstation_code')
-    )
-
-    workstation_codes = [
-        ws.workstation_code for ws in workstations
-    ]
+    dropdown_data = get_location_workstation_data()
 
     # --------------------------------------------------------
     # CONTEXT
@@ -445,10 +471,9 @@ def laptop_detail(request, pk):
         'assignments': assignments,
         'detected_users': detected_users,
 
-        # Asset edit modal
-        'projects': projects,
-        'workstations': workstations,
-        'workstation_codes': workstation_codes,
+        # Asset edit modal: same location-filtered dropdown behavior
+        # as Desktop, including automatic Day/Night project mapping.
+        **dropdown_data,
     }
 
     return render(
@@ -582,6 +607,247 @@ def monitor_list(request):
         "search_term": search,
         "total_monitors": monitors.count(),
     })
+
+# ============================================================
+# MONITOR DETAIL
+# ============================================================
+
+def monitor_detail(request, pk):
+
+    monitor = get_object_or_404(
+        Monitor.objects.select_related(
+            "asset",
+            "asset__category"
+        ),
+        pk=pk
+    )
+
+    asset = monitor.asset
+
+    assignments = (
+        asset.assignment_history.select_related(
+            "employee",
+            "assigned_by"
+        ).all()
+        if asset else []
+    )
+
+    dropdown_data = get_location_workstation_data()
+
+    return render(
+        request,
+        "Assets/monitor_detail.html",
+        {
+            "monitor": monitor,
+            "asset": asset,
+            "assignments": assignments,
+            **dropdown_data,
+        }
+    )
+
+
+# ============================================================
+# UPDATE MONITOR ASSET INFORMATION
+# ============================================================
+
+@require_POST
+def update_monitor_asset(request, pk):
+
+    monitor = get_object_or_404(
+        Monitor.objects.select_related("asset"),
+        pk=pk
+    )
+
+    asset = monitor.asset
+
+    if not asset:
+        messages.error(
+            request,
+            "This monitor is not linked to an Asset record. "
+            "Please synchronize the monitor first."
+        )
+        return redirect(
+            "Assets:monitor_detail",
+            pk=monitor.pk
+        )
+
+    try:
+        with transaction.atomic():
+
+            asset = Asset.objects.select_for_update().get(
+                pk=asset.pk
+            )
+
+            # ------------------------------------------------
+            # ASSET TAG
+            # ------------------------------------------------
+
+            asset_tag = request.POST.get(
+                "asset_tag", ""
+            ).strip()
+
+            if asset_tag:
+                duplicate = Asset.objects.filter(
+                    asset_tag__iexact=asset_tag
+                ).exclude(
+                    pk=asset.pk
+                ).exists()
+
+                if duplicate:
+                    raise ValueError(
+                        f"Asset Tag '{asset_tag}' is already in use."
+                    )
+
+            asset.asset_tag = asset_tag or None
+
+            # ------------------------------------------------
+            # BASIC INFORMATION
+            # ------------------------------------------------
+
+            asset.asset_name = request.POST.get(
+                "asset_name", ""
+            ).strip()
+
+            if not asset.asset_name:
+                raise ValueError("Asset name is required.")
+
+            # Manufacturer, model and serial number are
+            # maintained by the hardware synchronization agent.
+            # Do not update them from this form.
+
+            # ------------------------------------------------
+            # PURCHASE INFORMATION
+            # ------------------------------------------------
+
+            purchase_date = request.POST.get(
+                "purchase_date", ""
+            ).strip()
+
+            warranty_start = request.POST.get(
+                "warranty_start", ""
+            ).strip()
+
+            warranty_end = request.POST.get(
+                "warranty_end", ""
+            ).strip()
+
+            cost = request.POST.get(
+                "purchase_cost", ""
+            ).strip()
+
+            asset.purchase_date = (
+                parse_date(purchase_date)
+                if purchase_date else None
+            )
+
+            asset.warranty_start = (
+                parse_date(warranty_start)
+                if warranty_start else None
+            )
+
+            asset.warranty_end = (
+                parse_date(warranty_end)
+                if warranty_end else None
+            )
+
+            asset.purchase_cost = (
+                Decimal(cost) if cost else None
+            )
+
+            if cost and asset.purchase_cost is None:
+                raise ValueError("Invalid purchase cost.")
+
+            if (
+                asset.purchase_cost is not None
+                and asset.purchase_cost < 0
+            ):
+                raise ValueError(
+                    "Purchase cost cannot be negative."
+                )
+
+            if purchase_date and asset.purchase_date is None:
+                raise ValueError("Invalid purchase date.")
+
+            if warranty_start and asset.warranty_start is None:
+                raise ValueError("Invalid warranty start date.")
+
+            if warranty_end and asset.warranty_end is None:
+                raise ValueError("Invalid warranty end date.")
+
+            if (
+                asset.warranty_start
+                and asset.warranty_end
+                and asset.warranty_end < asset.warranty_start
+            ):
+                raise ValueError(
+                    "Warranty end cannot precede warranty start."
+                )
+
+            # ------------------------------------------------
+            # LOCATION / WORKSTATION / PROJECT
+            # ------------------------------------------------
+
+            asset.location = (
+                request.POST.get("location", "").strip() or None
+            )
+
+            asset.workstation = (
+                request.POST.get("workstation", "").strip() or None
+            )
+
+            asset.assigned_day_project = (
+                request.POST.get(
+                    "assigned_day_project", ""
+                ).strip() or None
+            )
+
+            asset.assigned_night_project = (
+                request.POST.get(
+                    "assigned_night_project", ""
+                ).strip() or None
+            )
+
+            # ------------------------------------------------
+            # DESCRIPTION / STATUS
+            # ------------------------------------------------
+
+            asset.description = (
+                request.POST.get("description", "").strip() or None
+            )
+
+            new_status = request.POST.get("status", "")
+
+            valid_statuses = dict(asset.STATUS_CHOICES)
+
+            if new_status not in valid_statuses:
+                raise ValueError("Invalid asset status.")
+
+            asset.status = new_status
+
+            # ------------------------------------------------
+            # SAVE
+            # ------------------------------------------------
+
+            asset.save()
+
+        messages.success(
+            request,
+            "Monitor asset information updated successfully."
+        )
+
+    except (ValueError, InvalidOperation, TypeError) as e:
+        messages.error(request, str(e))
+
+    except IntegrityError:
+        messages.error(
+            request,
+            "This Asset Tag is already assigned to another asset."
+        )
+
+    return redirect(
+        "Assets:monitor_detail",
+        pk=monitor.pk
+    )
 
 
 

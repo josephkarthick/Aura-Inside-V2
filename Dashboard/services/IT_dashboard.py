@@ -1,12 +1,14 @@
-
 import hashlib
+import re
+from collections import Counter, defaultdict
 
-from django.db.models import Count
+from django.db.models import Count, Q
 
+from SpaceView.models import Workstation
 from ITDesk.models import VoipRecord
 from Employee.models import Calendar_Event
-from Assets.models import DesktopAsset
 from Assets.models import DesktopAsset, Monitor
+
 
 def vendor_color(name):
     """Generate a stable, readable color for any vendor name."""
@@ -102,6 +104,109 @@ def normalize_processor_name(processor):
     # Preserve original processor name if not recognized
     return processor
 
+
+
+
+def get_workstation_count_data():
+
+    workstation_rows = Workstation.objects.filter(
+        is_active=True
+    ).values("workstation_code", "floor")
+
+    # Get all installed asset types dynamically
+    assigned_assets = DesktopAsset.objects.exclude(
+        asset__status="DISPOSED"
+    ).exclude(
+        asset__workstation__isnull=True
+    ).exclude(
+        asset__workstation=""
+    ).values("asset__workstation", "asset_type")
+
+    asset_types_by_code = defaultdict(set)
+
+    for item in assigned_assets:
+        code = str(item["asset__workstation"]).strip().upper()
+        asset_type = str(item["asset_type"] or "Unknown").strip()
+
+        if code:
+            asset_types_by_code[code].add(asset_type)
+
+    location_counts = defaultdict(Counter)
+    location_installed = defaultdict(Counter)
+    location_codes = defaultdict(lambda: defaultdict(list))
+
+    total_workstations = 0
+
+    for row in workstation_rows:
+
+        code = str(row["workstation_code"] or "").strip().upper()
+        location = str(row["floor"] or "Unknown").strip() or "Unknown"
+
+        parts = [part for part in code.split("-") if part]
+
+        if len(parts) >= 3 and len(parts[0]) == 1:
+            category = parts[1]
+        else:
+            category = parts[0] if parts else "OTHER"
+
+        location_counts[location][category] += 1
+        location_codes[location][category].append(code)
+
+        if code in asset_types_by_code:
+            location_installed[location][category] += 1
+
+        total_workstations += 1
+
+    workstation_location_summary = []
+
+    for location, category_counts in sorted(location_counts.items()):
+
+        categories = []
+
+        for category, total in sorted(category_counts.items()):
+
+            codes = location_codes[location][category]
+
+            installed = location_installed[location][category]
+            free = total - installed
+
+            asset_breakdown = Counter()
+
+            for code in codes:
+                types = asset_types_by_code.get(code, set())
+
+                if len(types) == 1:
+                    asset_breakdown[next(iter(types))] += 1
+                elif len(types) > 1:
+                    asset_breakdown["Multiple Assets"] += 1
+
+            categories.append({
+                "name": category,
+                "total": total,
+                "installed": installed,
+                "free": free,
+                "asset_breakdown": dict(asset_breakdown),
+            })
+
+        location_total = sum(category_counts.values())
+        location_installed_total = sum(
+            location_installed[location].values()
+        )
+
+        workstation_location_summary.append({
+            "location": location,
+            "total_workstations": location_total,
+            "installed_workstations": location_installed_total,
+            "free_workstations": location_total - location_installed_total,
+            "categories": categories,
+        })
+
+    return {
+        "total_workstations": total_workstations,
+        "workstation_location_summary": workstation_location_summary,
+    }
+
+
 def get_it_dashboard_data():
 
     # --------------------------------
@@ -195,6 +300,73 @@ def get_it_dashboard_data():
     ).count()
 
     # --------------------------------
+    # DAY PROJECT ALLOCATION
+    # --------------------------------
+    
+    workstations = Workstation.objects.filter(is_active=True)
+    
+    day_project_counter = Counter()
+    
+    for project in workstations.values_list("day_project", flat=True):
+    
+        project_name = str(project or "").strip() or "Unallocated"
+    
+        day_project_counter[project_name] += 1
+    
+    day_project_distribution = [
+        {"name": name, "total": total}
+        for name, total in day_project_counter.most_common()
+    ]
+    
+    day_project_chart_labels = [
+        item["name"] for item in day_project_distribution
+    ]
+    
+    day_project_chart_values = [
+        item["total"] for item in day_project_distribution
+    ]
+    
+    day_allocated_count = sum(
+        total for name, total in day_project_counter.items()
+        if name != "Unallocated"
+    )
+    
+    day_unallocated_count = day_project_counter.get("Unallocated", 0)
+    
+    
+    # --------------------------------
+    # NIGHT PROJECT ALLOCATION
+    # --------------------------------
+    
+    night_project_counter = Counter()
+    
+    for project in workstations.values_list("night_project", flat=True):
+    
+        project_name = str(project or "").strip() or "Unallocated"
+    
+        night_project_counter[project_name] += 1
+    
+    night_project_distribution = [
+        {"name": name, "total": total}
+        for name, total in night_project_counter.most_common()
+    ]
+    
+    night_project_chart_labels = [
+        item["name"] for item in night_project_distribution
+    ]
+    
+    night_project_chart_values = [
+        item["total"] for item in night_project_distribution
+    ]
+    
+    night_allocated_count = sum(
+        total for name, total in night_project_counter.items()
+        if name != "Unallocated"
+    )
+    
+    night_unallocated_count = night_project_counter.get("Unallocated", 0)
+
+    # --------------------------------
     # WINDOWS ACTIVATION STATISTICS
     # --------------------------------    
     
@@ -272,6 +444,12 @@ def get_it_dashboard_data():
 
 
     # --------------------------------
+    # WORKSTATION COUNT DATA
+    # --------------------------------
+
+    workstation_count_data = get_workstation_count_data()
+
+    # --------------------------------
     # DASHBOARD CONTEXT
     # --------------------------------
 
@@ -308,5 +486,21 @@ def get_it_dashboard_data():
         "processor_distribution": processor_distribution,
         "processor_chart_labels": processor_chart_labels,
         "processor_chart_values": processor_chart_values,
-        "processor_total": processor_total,        
+        "processor_total": processor_total,      
+
+        # Day Project Allocation
+        "day_project_distribution": day_project_distribution,
+        "day_project_chart_labels": day_project_chart_labels,
+        "day_project_chart_values": day_project_chart_values,
+        "day_allocated_count": day_allocated_count,
+        "day_unallocated_count": day_unallocated_count,
+        
+        # Night Project Allocation
+        "night_project_distribution": night_project_distribution,
+        "night_project_chart_labels": night_project_chart_labels,
+        "night_project_chart_values": night_project_chart_values,
+        "night_allocated_count": night_allocated_count,
+        "night_unallocated_count": night_unallocated_count,
+
+        **workstation_count_data,        
     }

@@ -366,6 +366,7 @@ class ComputerUserHistory(models.Model):
 
 
 class Monitor(models.Model):
+
     MONITOR_TYPE_CHOICES = [
         ("INTERNAL", "Internal Display"),
         ("EXTERNAL", "External Monitor"),
@@ -374,6 +375,14 @@ class Monitor(models.Model):
 
     hostname = models.CharField(max_length=100, db_index=True)
     monitor_id = models.CharField(max_length=150, unique=True)
+
+    asset = models.OneToOneField(
+        "Asset",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="monitor_details"
+    )
 
     monitor_type = models.CharField(
         max_length=10,

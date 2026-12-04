@@ -481,9 +481,13 @@ def it_ticket_detail(request, ticket_id):
     ticket = get_object_or_404(_ticket_queryset(), ticket_id=ticket_id)
 
     it_departments = get_it_departments()
+    
     it_persons = (
         AuraInsideUser.objects
-        .filter(department__in=it_departments)
+        .filter(
+            is_active=True,
+            department__in=it_departments
+        )
         .order_by("username")
     )
 
@@ -530,7 +534,8 @@ def it_ticket_detail(request, ticket_id):
             new_assigned_user = get_object_or_404(
                 AuraInsideUser,
                 pk=assigned_to_id,
-                department__in=it_departments,
+                is_active=True,
+                department__in=it_departments
             )
 
         previous_status = ticket.status

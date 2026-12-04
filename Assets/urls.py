@@ -32,6 +32,26 @@ urlpatterns = [
         views.monitor_list,
         name='monitor_list'
     ),
+    
+
+    path(
+        "monitors/",
+        views.monitor_list,
+        name="monitor_list"
+    ),
+    
+    path(
+        "monitors/<int:pk>/",
+        views.monitor_detail,
+        name="monitor_detail"
+    ),
+    
+    path(
+        "monitors/<int:pk>/update/",
+        views.update_monitor_asset,
+        name="update_monitor_asset"
+    ),
+        
 
     path(
         'desktop/<int:pk>/update-asset/',

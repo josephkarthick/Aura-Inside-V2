@@ -1,77 +1,168 @@
-import re
-import json
+# Assets/services/monitor.py
 
-from django.conf import settings
+import json
+import logging
+
+from decimal import Decimal, InvalidOperation
+
 from django.db import transaction
 from django.http import JsonResponse
 from django.utils import timezone
 
-from ..models import Monitor
+from Assets.models import Asset, AssetCategory, DesktopAsset, Monitor
+
+
+logger = logging.getLogger(__name__)
+
+MONITOR_CATEGORY_ID = 4
+
 
 def generate_monitor_id(hostname):
-    """Generate the next available monitor ID for a hostname."""
+    """
+    Generate IDs such as SYSTEM52-D1, SYSTEM52-D2.
+    """
 
     existing_ids = Monitor.objects.filter(
-        hostname=hostname
-    ).values_list('monitor_id', flat=True)
+        hostname__iexact=hostname
+    ).values_list("monitor_id", flat=True)
 
-    numbers = []
+    highest_number = 0
+
+    prefix = f"{hostname}-D"
 
     for monitor_id in existing_ids:
-        match = re.search(r'-D(\d+)$', monitor_id)
-        if match:
-            numbers.append(int(match.group(1)))
+        if monitor_id.startswith(prefix):
+            suffix = monitor_id[len(prefix):]
 
-    next_number = max(numbers, default=0) + 1
+            if suffix.isdigit():
+                highest_number = max(
+                    highest_number,
+                    int(suffix)
+                )
 
-    return f"{hostname}-D{next_number}"
+    return f"{prefix}{highest_number + 1}"
 
 
+def create_monitor_asset(monitor):
+    """
+    Create or link the central Asset record for an external monitor.
+
+    Assignment values are copied only when the Asset is first created.
+    Subsequent hardware syncs never overwrite Asset inventory fields.
+    """
+
+    if monitor.monitor_type != "EXTERNAL":
+        return None
+
+    if monitor.asset_id:
+        return monitor.asset
+
+    category = AssetCategory.objects.get(
+        pk=MONITOR_CATEGORY_ID,
+        name="Monitor",
+        category_type="IT",
+        is_active=True
+    )
+
+    desktop = (
+        DesktopAsset.objects
+        .select_related("asset")
+        .filter(hostname__iexact=monitor.hostname)
+        .first()
+    )
+
+    desktop_asset = desktop.asset if desktop else None
+
+    asset = Asset.objects.create(
+        asset_tag=None,
+        asset_name=(
+            monitor.model
+            or f"Monitor - {monitor.hostname}"
+        ),
+        category=category,
+
+        # Hardware identity copied at creation.
+        manufacturer=monitor.manufacturer,
+        model=monitor.model,
+        serial_number=monitor.serial_number,
+
+        # Initial assignment copied from connected desktop.
+        location=(
+            desktop_asset.location
+            if desktop_asset else None
+        ),
+        workstation=(
+            desktop_asset.workstation
+            if desktop_asset else None
+        ),
+        assigned_day_project=(
+            desktop_asset.assigned_day_project
+            if desktop_asset else None
+        ),
+        assigned_night_project=(
+            desktop_asset.assigned_night_project
+            if desktop_asset else None
+        ),
+
+        status="IN_USE" if desktop_asset else "IN_STOCK",
+
+        description=(
+            f"Automatically detected external monitor. "
+            f"Hostname: {monitor.hostname}. "
+            f"Monitor ID: {monitor.monitor_id}."
+        )
+    )
+
+    monitor.asset = asset
+    monitor.save(update_fields=["asset", "updated_at"])
+
+    return asset
 
 
 def sync_monitor_info(request):
 
-    # Read JSON payload
     try:
         data = json.loads(request.body)
-    except (json.JSONDecodeError, UnicodeDecodeError):
+
+        if not isinstance(data, dict):
+            raise ValueError("Invalid JSON payload.")
+
+    except (json.JSONDecodeError, ValueError):
         return JsonResponse({
-            "status": "error",
-            "message": "Invalid JSON payload"
+            "success": False,
+            "message": "Invalid JSON data."
         }, status=400)
 
-    hostname = str(data.get("hostname") or "").strip().upper()
+    hostname = str(data.get("hostname") or "").strip()
+    monitors_data = data.get("monitors")
 
     if not hostname:
         return JsonResponse({
-            "status": "error",
-            "message": "Hostname is required"
+            "success": False,
+            "message": "Hostname is required."
         }, status=400)
 
-    monitors = data.get("monitors", [])
-
-    if not isinstance(monitors, list):
+    if not isinstance(monitors_data, list):
         return JsonResponse({
-            "status": "error",
-            "message": "Monitors must be a list"
+            "success": False,
+            "message": "Monitors must be a list."
         }, status=400)
 
     created_count = 0
     updated_count = 0
+    linked_asset_count = 0
     skipped_count = 0
-
-    valid_types = {"INTERNAL", "EXTERNAL", "UNKNOWN"}
 
     try:
         with transaction.atomic():
 
-            for item in monitors:
+            for item in monitors_data:
 
                 if not isinstance(item, dict):
                     skipped_count += 1
                     continue
 
-                # Accept only physical EDID monitors
+                # Only physical monitors are accepted.
                 if item.get("is_physical") is not True:
                     skipped_count += 1
                     continue
@@ -84,74 +175,130 @@ def sync_monitor_info(request):
                     skipped_count += 1
                     continue
 
-                # Automatic monitor classification
-                monitor_type = str(
+                incoming_type = str(
                     item.get("monitor_type") or "UNKNOWN"
-                ).strip().upper()
+                ).upper()
 
-                if monitor_type not in valid_types:
-                    monitor_type = "UNKNOWN"
-
-                defaults = {
-                    "manufacturer": item.get("manufacturer"),
-                    "manufacturer_code": item.get("manufacturer_code"),
-                    "model": item.get("model"),
-                    "product_code": item.get("product_code"),
-                    "serial_number": item.get("serial_number"),
-                    "screen_size": item.get("screen_size"),
-                    "connection_type": item.get("connection_type"),
-                    "last_sync": timezone.now(),
-                }
+                if incoming_type not in {
+                    "INTERNAL", "EXTERNAL", "UNKNOWN"
+                }:
+                    incoming_type = "UNKNOWN"
 
                 monitor = Monitor.objects.filter(
-                    hostname=hostname,
+                    hostname__iexact=hostname,
                     edid_instance=edid_instance
                 ).first()
 
-                if monitor:
+                is_new = monitor is None
 
-                    for field, value in defaults.items():
-
-                        # Do not erase existing values with empty data
-                        if value is not None and str(value).strip():
-                            setattr(monitor, field, value)
-
-                    # Do not downgrade a known type to UNKNOWN
-                    if (
-                        monitor_type != "UNKNOWN"
-                        or monitor.monitor_type == "UNKNOWN"
-                    ):
-                        monitor.monitor_type = monitor_type
-
-                    monitor.save()
-                    updated_count += 1
-
-                else:
-
-                    Monitor.objects.create(
+                if is_new:
+                    monitor = Monitor(
                         hostname=hostname,
                         monitor_id=generate_monitor_id(hostname),
-                        edid_instance=edid_instance,
-                        monitor_type=monitor_type,
-                        **defaults
+                        edid_instance=edid_instance
                     )
 
-                    created_count += 1
+                # Hardware information: update only when a value
+                # is supplied by the agent.
+                monitor.manufacturer = (
+                    item.get("manufacturer")
+                    or monitor.manufacturer
+                )
 
-    except Exception as e:
+                monitor.manufacturer_code = (
+                    item.get("manufacturer_code")
+                    or monitor.manufacturer_code
+                )
+
+                monitor.model = (
+                    item.get("model")
+                    or monitor.model
+                )
+
+                monitor.product_code = (
+                    item.get("product_code")
+                    or monitor.product_code
+                )
+
+                monitor.serial_number = (
+                    item.get("serial_number")
+                    or monitor.serial_number
+                )
+
+                monitor.connection_type = (
+                    item.get("connection_type")
+                    or monitor.connection_type
+                )
+
+                screen_size = item.get("screen_size")
+
+                if screen_size not in (None, ""):
+                    try:
+                        monitor.screen_size = Decimal(
+                            str(screen_size)
+                        )
+                    except (InvalidOperation, TypeError):
+                        logger.warning(
+                            "Invalid monitor screen size: %s",
+                            screen_size
+                        )
+
+                # Do not downgrade a known monitor type to UNKNOWN.
+                if (
+                    incoming_type != "UNKNOWN"
+                    or monitor.monitor_type == "UNKNOWN"
+                ):
+                    monitor.monitor_type = incoming_type
+
+                monitor.last_sync = timezone.now()
+
+                monitor.save()
+
+                if is_new:
+                    created_count += 1
+                else:
+                    updated_count += 1
+
+                # Only external monitors receive Asset records.
+                if monitor.monitor_type == "EXTERNAL":
+                    had_asset = bool(monitor.asset_id)
+
+                    create_monitor_asset(monitor)
+
+                    if not had_asset and monitor.asset_id:
+                        linked_asset_count += 1
+
         return JsonResponse({
-            "status": "error",
-            "message": str(e)
+            "success": True,
+            "message": "Monitor information synchronized successfully.",
+            "hostname": hostname,
+            "created": created_count,
+            "updated": updated_count,
+            "assets_linked": linked_asset_count,
+            "skipped": skipped_count
+        })
+
+    except AssetCategory.DoesNotExist:
+        logger.exception(
+            "Active Monitor IT category (ID %s) was not found.",
+            MONITOR_CATEGORY_ID
+        )
+
+        return JsonResponse({
+            "success": False,
+            "message": (
+                "Monitor category is missing or inactive. "
+                "Check AssetCategory ID 4."
+            )
         }, status=500)
 
-    return JsonResponse({
-        "status": "success",
-        "hostname": hostname,
-        "created": created_count,
-        "updated": updated_count,
-        "skipped": skipped_count,
-        "message": "Monitor synchronization completed"
-    })
+    except Exception:
+        logger.exception(
+            "Monitor synchronization failed for %s",
+            hostname
+        )
 
-
-
+        return JsonResponse({
+            "success": False,
+            "message": "Monitor synchronization failed."
+        }, status=500)

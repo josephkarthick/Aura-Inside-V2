@@ -744,7 +744,7 @@
 
                 <div>
                     <label for="edit_assigned_day_project" class="block text-sm font-medium mb-1">Day Project</label>
-                    <select id="edit_assigned_day_project" name="assigned_day_project" class="kt-input w-full">
+                    <select id="edit_assigned_day_project" name="assigned_day_project" class="kt-input w-full" data-current-project="{{ asset.assigned_day_project|default_if_none:'' }}">
                         <option value="">Select Day Project</option>
                         {% for project in projects %}
                             <option value="{{ project }}"
@@ -762,7 +762,7 @@
 
                 <div>
                     <label for="edit_assigned_night_project" class="block text-sm font-medium mb-1">Night Project</label>
-                    <select id="edit_assigned_night_project" name="assigned_night_project" class="kt-input w-full">
+                    <select id="edit_assigned_night_project" name="assigned_night_project" class="kt-input w-full" data-current-project="{{ asset.assigned_night_project|default_if_none:'' }}">
                         <option value="">Select Night Project</option>
                         {% for project in projects %}
                             <option value="{{ project }}"
@@ -842,6 +842,8 @@
     </div>
 </div>
 
+{{ workstation_projects|json_script:"workstation-projects-data" }}
+
 <script>
 function openAssetEditModal() {
     const modal = document.getElementById('assetEditModal');
@@ -867,12 +869,27 @@ document.getElementById('assetEditModal')?.addEventListener('click', function (e
     }
 });
 
-/* Location/Floor controls which workstation options are available. */
+/* Location/Floor and workstation-based Day/Night project assignment. */
 document.addEventListener('DOMContentLoaded', function () {
     const locationSelect = document.getElementById('edit_location');
     const workstationSelect = document.getElementById('edit_workstation');
+    const dayProjectSelect = document.getElementById('edit_assigned_day_project');
+    const nightProjectSelect = document.getElementById('edit_assigned_night_project');
+    const mappingElement = document.getElementById('workstation-projects-data');
 
     if (!locationSelect || !workstationSelect) return;
+
+    let workstationProjects = {};
+    try {
+        workstationProjects = mappingElement
+            ? JSON.parse(mappingElement.textContent || '{}')
+            : {};
+    } catch (error) {
+        console.error('Unable to read workstation project mapping:', error);
+    }
+
+    const savedDayProject = dayProjectSelect?.dataset.currentProject || dayProjectSelect?.value || '';
+    const savedNightProject = nightProjectSelect?.dataset.currentProject || nightProjectSelect?.value || '';
 
     const allWorkstations = Array.from(workstationSelect.options)
         .filter(option => option.value && option.dataset.floor !== undefined)
@@ -886,7 +903,6 @@ document.addEventListener('DOMContentLoaded', function () {
     const currentWorkstationData = allWorkstations.find(item => item.code === currentWorkstation);
     const initialFloor = locationSelect.value || currentWorkstationData?.floor || '';
 
-    // Build a unique list of floors from the existing Workstation records.
     const floors = [...new Set(allWorkstations.map(item => item.floor).filter(Boolean))];
     locationSelect.innerHTML = '<option value="">Select Location / Floor</option>';
 
@@ -897,24 +913,42 @@ document.addEventListener('DOMContentLoaded', function () {
         locationSelect.appendChild(option);
     });
 
-    // Retain an existing location even if it is no longer in the active workstation list.
     if (initialFloor && !floors.includes(initialFloor)) {
         const option = document.createElement('option');
         option.value = initialFloor;
         option.textContent = initialFloor + ' (unavailable)';
         locationSelect.appendChild(option);
     }
-
     locationSelect.value = initialFloor;
+
+    function setProject(select, value, placeholder) {
+        if (!select) return;
+        const selectedValue = value || '';
+        if (selectedValue && !Array.from(select.options).some(option => option.value === selectedValue)) {
+            const option = document.createElement('option');
+            option.value = selectedValue;
+            option.textContent = selectedValue + ' (from workstation)';
+            select.appendChild(option);
+        }
+        select.value = selectedValue;
+        if (!selectedValue) select.selectedIndex = 0;
+    }
+
+    function updateProjects(useSavedFallback = false) {
+        const code = workstationSelect.value;
+        const mapping = workstationProjects[code] || {};
+        const dayProject = mapping.day_project || (useSavedFallback ? savedDayProject : '');
+        const nightProject = mapping.night_project || (useSavedFallback ? savedNightProject : '');
+
+        setProject(dayProjectSelect, dayProject, 'Select Day Project');
+        setProject(nightProjectSelect, nightProject, 'Select Night Project');
+    }
 
     function populateWorkstations(selectedCode = '') {
         const selectedFloor = locationSelect.value;
         workstationSelect.innerHTML = '<option value="">Select Workstation</option>';
 
-        const matchingWorkstations = allWorkstations.filter(
-            item => item.floor === selectedFloor
-        );
-
+        const matchingWorkstations = allWorkstations.filter(item => item.floor === selectedFloor);
         matchingWorkstations.forEach(item => {
             const option = document.createElement('option');
             option.value = item.code;
@@ -922,22 +956,25 @@ document.addEventListener('DOMContentLoaded', function () {
             workstationSelect.appendChild(option);
         });
 
-        // Preserve an old workstation if it is not in the current active list.
         if (selectedCode && !matchingWorkstations.some(item => item.code === selectedCode)) {
             const oldOption = document.createElement('option');
             oldOption.value = selectedCode;
             oldOption.textContent = selectedCode + ' (unavailable)';
             workstationSelect.appendChild(oldOption);
         }
-
         workstationSelect.value = selectedCode || '';
     }
 
     populateWorkstations(currentWorkstation);
+    updateProjects(true);
 
     locationSelect.addEventListener('change', function () {
-        // Changing the floor resets the previous workstation selection.
         populateWorkstations('');
+        updateProjects(false);
+    });
+
+    workstationSelect.addEventListener('change', function () {
+        updateProjects(false);
     });
 });
 </script>

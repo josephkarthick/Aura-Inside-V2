@@ -1,5 +1,7 @@
 
 import json
+from django.db import IntegrityError, transaction
+from Accounts.models import SecurityGroup
 
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError
@@ -21,9 +23,12 @@ def serialize_workstation(workstation, assigned_assets=None):
         "x_position": workstation.x_position,
         "y_position": workstation.y_position,
         "is_active": workstation.is_active,
+
+        "day_project": workstation.day_project or "",
+        "night_project": workstation.night_project or "",
+
         "assets": assigned_assets,
     }
-
 
 @login_required
 def floor_chart(request):
@@ -32,7 +37,6 @@ def floor_chart(request):
         is_active=True
     ).order_by("floor", "workstation_code")
 
-    # Fetch assignments directly from the Assets table.
     assets = Asset.objects.filter(
         location__in=["Agastya", "Vishwam"],
     ).exclude(
@@ -47,17 +51,22 @@ def floor_chart(request):
         "status",
     )
 
-    # Map each asset to its floor and workstation.
     asset_map = {}
 
     for asset in assets:
-        key = (asset["location"], asset["workstation"].strip().upper())
+        key = (
+            asset["location"],
+            asset["workstation"].strip().upper()
+        )
         asset_map.setdefault(key, []).append(asset)
 
     workstation_data = []
 
     for ws in workstations:
-        key = (ws.floor, ws.workstation_code.strip().upper())
+        key = (
+            ws.floor,
+            ws.workstation_code.strip().upper()
+        )
 
         workstation_data.append(
             serialize_workstation(
@@ -66,11 +75,23 @@ def floor_chart(request):
             )
         )
 
+    # Fetch projects from Accounts.SecurityGroup
+    projects = list(
+        SecurityGroup.objects.exclude(
+            project__isnull=True
+        ).exclude(
+            project__exact=""
+        ).values_list(
+            "project", flat=True
+        ).distinct().order_by("project")
+    )
+
     return render(
         request,
         "SpaceView/floor_chart.html",
         {
             "workstations_json": json.dumps(workstation_data),
+            "projects_json": json.dumps(projects),
         },
     )
 
@@ -234,4 +255,91 @@ def edit_workstation(request, workstation_id):
         return JsonResponse({
             "success": False,
             "error": "Unable to save the workstation.",
+        }, status=400)
+
+
+@login_required
+@require_POST
+def assign_project(request):
+
+    try:
+        data = json.loads(request.body)
+
+        shift = data.get("shift", "").upper()
+        project = data.get("project", "").strip()
+        workstation_ids = data.get("workstation_ids", [])
+
+        # Validate shift
+        if shift not in ("DAY", "NIGHT"):
+            return JsonResponse({
+                "success": False,
+                "error": "Invalid shift selected.",
+            }, status=400)
+
+        # Validate project
+        if not project:
+            return JsonResponse({
+                "success": False,
+                "error": "Please select a project.",
+            }, status=400)
+
+        valid_project = SecurityGroup.objects.filter(
+            project=project
+        ).exists()
+
+        if not valid_project:
+            return JsonResponse({
+                "success": False,
+                "error": "Selected project does not exist.",
+            }, status=400)
+
+        # Validate workstation selection
+        if not isinstance(workstation_ids, list) or not workstation_ids:
+            return JsonResponse({
+                "success": False,
+                "error": "Please select at least one workstation.",
+            }, status=400)
+
+        if len(workstation_ids) != len(set(workstation_ids)):
+            return JsonResponse({
+                "success": False,
+                "error": "Duplicate workstation selection.",
+            }, status=400)
+
+        field_name = (
+            "day_project" if shift == "DAY"
+            else "night_project"
+        )
+
+        with transaction.atomic():
+
+            workstations = Workstation.objects.filter(
+                id__in=workstation_ids,
+                is_active=True,
+            )
+
+            if workstations.count() != len(workstation_ids):
+                return JsonResponse({
+                    "success": False,
+                    "error": "One or more workstations are invalid.",
+                }, status=400)
+
+            workstations.update(**{
+                field_name: project
+            })
+
+        return JsonResponse({
+            "success": True,
+            "message": (
+                f"{project} assigned to "
+                f"{len(workstation_ids)} workstations "
+                f"for {shift} shift."
+            ),
+            "assigned_count": len(workstation_ids),
+        })
+
+    except (ValueError, TypeError, json.JSONDecodeError):
+        return JsonResponse({
+            "success": False,
+            "error": "Invalid request data.",
         }, status=400)

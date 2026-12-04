@@ -609,13 +609,8 @@
             </div>
 
             <div>
-                <div class="text-xs text-secondary mb-1">Day Project</div>
-                <div class="font-semibold text-sm">{{ asset.assigned_day_project|default:"—" }}</div>
-            </div>
-
-            <div>
-                <div class="text-xs text-secondary mb-1">Night Project</div>
-                <div class="font-semibold text-sm">{{ asset.assigned_night_project|default:"—" }}</div>
+                <div class="text-xs text-secondary mb-1">Location</div>
+                <div class="font-semibold text-sm">{{ asset.location|default:"—" }}</div>
             </div>
 
             <div>
@@ -624,9 +619,19 @@
             </div>
 
             <div>
-                <div class="text-xs text-secondary mb-1">Location</div>
-                <div class="font-semibold text-sm">{{ asset.location|default:"—" }}</div>
+                <div class="text-xs text-secondary mb-1">Day Project</div>
+                <div class="font-semibold text-sm">
+                    {{ asset.assigned_day_project|default:"—" }}
+                </div>
             </div>
+
+            <div>
+                <div class="text-xs text-secondary mb-1">Night Project</div>
+                <div class="font-semibold text-sm">
+                    {{ asset.assigned_night_project|default:"—" }}
+                </div>
+            </div>
+
 
             <div>
                 <div class="text-xs text-secondary mb-1">Asset Status</div>
@@ -743,42 +748,6 @@
                 </div>
 
                 <div>
-                    <label for="edit_assigned_day_project" class="block text-sm font-medium mb-1">Day Project</label>
-                    <select id="edit_assigned_day_project" name="assigned_day_project" class="kt-input w-full">
-                        <option value="">Select Day Project</option>
-                        {% for project in projects %}
-                            <option value="{{ project }}"
-                                {% if asset.assigned_day_project == project %}selected{% endif %}>
-                                {{ project }}
-                            </option>
-                        {% endfor %}
-                        {% if asset.assigned_day_project and asset.assigned_day_project not in projects %}
-                            <option value="{{ asset.assigned_day_project }}" selected>
-                                {{ asset.assigned_day_project }} (inactive / unavailable)
-                            </option>
-                        {% endif %}
-                    </select>
-                </div>
-
-                <div>
-                    <label for="edit_assigned_night_project" class="block text-sm font-medium mb-1">Night Project</label>
-                    <select id="edit_assigned_night_project" name="assigned_night_project" class="kt-input w-full">
-                        <option value="">Select Night Project</option>
-                        {% for project in projects %}
-                            <option value="{{ project }}"
-                                {% if asset.assigned_night_project == project %}selected{% endif %}>
-                                {{ project }}
-                            </option>
-                        {% endfor %}
-                        {% if asset.assigned_night_project and asset.assigned_night_project not in projects %}
-                            <option value="{{ asset.assigned_night_project }}" selected>
-                                {{ asset.assigned_night_project }} (inactive / unavailable)
-                            </option>
-                        {% endif %}
-                    </select>
-                </div>
-
-                <div>
                     <label for="edit_location" class="block text-sm font-medium mb-1">Location / Floor</label>
                     <select id="edit_location" name="location" class="kt-input w-full">
                         <option value="">Select Location / Floor</option>
@@ -809,6 +778,42 @@
                         {% endif %}
                     </select>
                 </div>
+
+
+<!-- DAY PROJECT -->
+<div>
+    <label for="edit_assigned_day_project"
+           class="block text-sm font-medium mb-1">
+        Day Project
+    </label>
+
+    <select id="edit_assigned_day_project"
+            name="assigned_day_project"
+            class="kt-input w-full">
+
+        <option value="">Select Day Project</option>
+
+    </select>
+</div>
+
+
+<!-- NIGHT PROJECT -->
+<div>
+    <label for="edit_assigned_night_project"
+           class="block text-sm font-medium mb-1">
+        Night Project
+    </label>
+
+    <select id="edit_assigned_night_project"
+            name="assigned_night_project"
+            class="kt-input w-full">
+
+        <option value="">Select Night Project</option>
+
+    </select>
+</div>
+
+
 
                 <div>
                     <label for="edit_status" class="block text-sm font-medium mb-1">Asset Status</label>
@@ -841,8 +846,10 @@
         </form>
     </div>
 </div>
-
+{{ workstation_projects|json_script:"workstation-projects-data" }}
 <script>
+
+
 function openAssetEditModal() {
     const modal = document.getElementById('assetEditModal');
     modal.classList.add('show');
@@ -854,6 +861,11 @@ function closeAssetEditModal() {
     modal.classList.remove('show');
     document.body.style.overflow = '';
 }
+
+
+// ============================================================
+// MODAL EVENTS
+// ============================================================
 
 document.addEventListener('keydown', function (event) {
     if (event.key === 'Escape') {
@@ -867,12 +879,51 @@ document.getElementById('assetEditModal')?.addEventListener('click', function (e
     }
 });
 
-/* Location/Floor controls which workstation options are available. */
+
+// ============================================================
+// LOCATION / WORKSTATION / PROJECT
+// ============================================================
+
 document.addEventListener('DOMContentLoaded', function () {
+
     const locationSelect = document.getElementById('edit_location');
     const workstationSelect = document.getElementById('edit_workstation');
 
-    if (!locationSelect || !workstationSelect) return;
+    const dayProjectSelect = document.getElementById(
+        'edit_assigned_day_project'
+    );
+
+    const nightProjectSelect = document.getElementById(
+        'edit_assigned_night_project'
+    );
+
+    const projectDataElement = document.getElementById(
+        'workstation-projects-data'
+    );
+
+    if (
+        !locationSelect ||
+        !workstationSelect ||
+        !dayProjectSelect ||
+        !nightProjectSelect ||
+        !projectDataElement
+    ) {
+        return;
+    }
+
+
+    // --------------------------------------------------------
+    // LOAD PROJECT DATA FROM DJANGO
+    // --------------------------------------------------------
+
+    const workstationProjects = JSON.parse(
+        projectDataElement.textContent
+    );
+
+
+    // --------------------------------------------------------
+    // GET ALL WORKSTATIONS
+    // --------------------------------------------------------
 
     const allWorkstations = Array.from(workstationSelect.options)
         .filter(option => option.value && option.dataset.floor !== undefined)
@@ -882,64 +933,210 @@ document.addEventListener('DOMContentLoaded', function () {
             label: option.textContent.trim()
         }));
 
-    const currentWorkstation = workstationSelect.value;
-    const currentWorkstationData = allWorkstations.find(item => item.code === currentWorkstation);
-    const initialFloor = locationSelect.value || currentWorkstationData?.floor || '';
 
-    // Build a unique list of floors from the existing Workstation records.
-    const floors = [...new Set(allWorkstations.map(item => item.floor).filter(Boolean))];
-    locationSelect.innerHTML = '<option value="">Select Location / Floor</option>';
+    // --------------------------------------------------------
+    // INITIAL VALUES
+    // --------------------------------------------------------
+
+    const currentWorkstation = workstationSelect.value;
+
+    const currentWorkstationData = allWorkstations.find(
+        item => item.code === currentWorkstation
+    );
+
+    const initialFloor = locationSelect.value ||
+        currentWorkstationData?.floor || '';
+
+
+    // --------------------------------------------------------
+    // POPULATE LOCATION DROPDOWN
+    // --------------------------------------------------------
+
+    const floors = [
+        ...new Set(
+            allWorkstations
+                .map(item => item.floor)
+                .filter(Boolean)
+        )
+    ];
+
+    locationSelect.innerHTML =
+        '<option value="">Select Location / Floor</option>';
 
     floors.forEach(floor => {
+
         const option = document.createElement('option');
+
         option.value = floor;
         option.textContent = floor;
+
         locationSelect.appendChild(option);
+
     });
 
-    // Retain an existing location even if it is no longer in the active workstation list.
     if (initialFloor && !floors.includes(initialFloor)) {
+
         const option = document.createElement('option');
+
         option.value = initialFloor;
         option.textContent = initialFloor + ' (unavailable)';
+
         locationSelect.appendChild(option);
     }
 
     locationSelect.value = initialFloor;
 
+
+    // --------------------------------------------------------
+    // POPULATE WORKSTATIONS BASED ON LOCATION
+    // --------------------------------------------------------
+
     function populateWorkstations(selectedCode = '') {
+
         const selectedFloor = locationSelect.value;
-        workstationSelect.innerHTML = '<option value="">Select Workstation</option>';
+
+        workstationSelect.innerHTML =
+            '<option value="">Select Workstation</option>';
 
         const matchingWorkstations = allWorkstations.filter(
             item => item.floor === selectedFloor
         );
 
         matchingWorkstations.forEach(item => {
+
             const option = document.createElement('option');
+
             option.value = item.code;
             option.textContent = item.code;
+
             workstationSelect.appendChild(option);
+
         });
 
-        // Preserve an old workstation if it is not in the current active list.
-        if (selectedCode && !matchingWorkstations.some(item => item.code === selectedCode)) {
+        // Preserve an existing unavailable workstation
+        if (
+            selectedCode &&
+            !matchingWorkstations.some(
+                item => item.code === selectedCode
+            )
+        ) {
+
             const oldOption = document.createElement('option');
+
             oldOption.value = selectedCode;
             oldOption.textContent = selectedCode + ' (unavailable)';
+
             workstationSelect.appendChild(oldOption);
         }
 
         workstationSelect.value = selectedCode || '';
     }
 
+
+    // --------------------------------------------------------
+    // POPULATE PROJECT DROPDOWN
+    // --------------------------------------------------------
+
+    function populateProjectDropdown(selectElement, project, placeholder) {
+
+        selectElement.innerHTML = '';
+
+        const defaultOption = document.createElement('option');
+
+        defaultOption.value = '';
+        defaultOption.textContent = placeholder;
+
+        selectElement.appendChild(defaultOption);
+
+        if (project) {
+
+            const option = document.createElement('option');
+
+            option.value = project;
+            option.textContent = project;
+            option.selected = true;
+
+            selectElement.appendChild(option);
+
+        }
+    }
+
+
+    // --------------------------------------------------------
+    // LOAD PROJECTS FOR SELECTED WORKSTATION
+    // --------------------------------------------------------
+
+    function updateWorkstationProjects() {
+
+        const selectedWorkstation = workstationSelect.value;
+
+        const projects = workstationProjects[selectedWorkstation];
+
+        if (projects) {
+
+            populateProjectDropdown(
+                dayProjectSelect,
+                projects.day_project,
+                'Select Day Project'
+            );
+
+            populateProjectDropdown(
+                nightProjectSelect,
+                projects.night_project,
+                'Select Night Project'
+            );
+
+        } else {
+
+            populateProjectDropdown(
+                dayProjectSelect,
+                '',
+                'Select Day Project'
+            );
+
+            populateProjectDropdown(
+                nightProjectSelect,
+                '',
+                'Select Night Project'
+            );
+        }
+    }
+
+
+    // --------------------------------------------------------
+    // INITIAL LOAD
+    // --------------------------------------------------------
+
     populateWorkstations(currentWorkstation);
 
+    updateWorkstationProjects();
+
+
+    // --------------------------------------------------------
+    // LOCATION CHANGE
+    // --------------------------------------------------------
+
     locationSelect.addEventListener('change', function () {
-        // Changing the floor resets the previous workstation selection.
+
         populateWorkstations('');
+
+        updateWorkstationProjects();
+
     });
+
+
+    // --------------------------------------------------------
+    // WORKSTATION CHANGE
+    // --------------------------------------------------------
+
+    workstationSelect.addEventListener('change', function () {
+
+        updateWorkstationProjects();
+
+    });
+
 });
+
 </script>
 
 

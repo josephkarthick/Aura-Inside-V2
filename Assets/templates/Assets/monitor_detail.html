@@ -1,0 +1,1521 @@
+
+{% load static %}
+{% include 'Layout_Master/base.html' %}
+
+<style>
+#assetEditModal {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    background: rgba(0, 0, 0, 0.55);
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+
+#assetEditModal.show {
+    display: flex;
+}
+
+#assetEditModal .modal-content {
+    position: relative;
+    width: 100%;
+    max-width: 1000px;
+    max-height: 90vh;
+    overflow-y: auto;
+    background: #fff;
+    border-radius: 12px;
+    padding: 25px;
+    box-shadow: 0 15px 50px rgba(0, 0, 0, 0.25);
+}
+</style>
+
+<div class="kt-wrapper flex grow flex-col">
+  <main class="grow pt-5" id="content" role="main">
+<table class="kt-table table-fixed kt-table-border w-full" data-kt-datatable-table="true"></table>
+
+<div class="kt-container-fixed pb-8">
+
+    <!-- BREADCRUMB -->
+    <div class="flex items-center flex-wrap gap-2 text-sm text-secondary mb-5">
+
+        <a href="{% url 'Assets:monitor_list' %}"
+           class="hover:text-primary">
+            IT Assets
+        </a>
+
+        <i class="ki-filled ki-right text-xs"></i>
+
+        <span>Monitors</span>
+
+        <i class="ki-filled ki-right text-xs"></i>
+
+        <span class="text-primary font-medium">
+            {{ monitor.monitor_id }}
+        </span>
+
+    </div>
+
+
+    <!-- HEADER -->
+    <div class="kt-card mb-5">
+
+        <div class="kt-card-content p-5 lg:p-7">
+
+            <div class="flex flex-wrap items-center justify-between gap-5">
+
+                <div>
+
+                    <div class="flex flex-wrap items-center gap-3">
+
+                        <h1 class="text-xl lg:text-2xl font-bold text-gray-900">
+                            {{ monitor.manufacturer|default:"Unknown Manufacturer" }}
+                            {{ monitor.model|default:"Monitor" }}
+                        </h1>
+
+                        {% if asset %}
+
+                            {% if asset.status == 'IN_USE' %}
+                                <span class="kt-badge kt-badge-success kt-badge-outline">
+                                    {{ asset.get_status_display }}
+                                </span>
+
+                            {% elif asset.status == 'IN_STOCK' %}
+                                <span class="kt-badge kt-badge-info kt-badge-outline">
+                                    {{ asset.get_status_display }}
+                                </span>
+
+                            {% elif asset.status == 'DAMAGED' or asset.status == 'DISPOSED' %}
+                                <span class="kt-badge kt-badge-danger kt-badge-outline">
+                                    {{ asset.get_status_display }}
+                                </span>
+
+                            {% else %}
+                                <span class="kt-badge kt-badge-warning kt-badge-outline">
+                                    {{ asset.get_status_display }}
+                                </span>
+                            {% endif %}
+
+                        {% else %}
+
+                            <span class="kt-badge kt-badge-warning kt-badge-outline">
+                                Asset Not Linked
+                            </span>
+
+                        {% endif %}
+
+                    </div>
+
+                    <div class="text-sm text-secondary mt-2">
+
+                        Monitor ID:
+                        <span class="font-semibold text-gray-700">
+                            {{ monitor.monitor_id }}
+                        </span>
+
+                        <span class="mx-1">|</span>
+
+                        Asset Tag:
+                        <span class="font-semibold text-gray-700">
+                            {% if asset %}
+                                {{ asset.asset_tag|default:"Not Assigned" }}
+                            {% else %}
+                                Not Linked
+                            {% endif %}
+                        </span>
+
+                        <span class="mx-1">|</span>
+
+                        Hostname:
+                        <span class="font-semibold text-gray-700">
+                            {{ monitor.hostname|default:"—" }}
+                        </span>
+
+                    </div>
+
+                </div>
+
+
+                <div class="flex items-center gap-4">
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Last Hardware Sync
+                        </div>
+
+                        <div class="font-semibold text-gray-800">
+                            {{ monitor.last_sync|date:"d M Y, h:i A"|default:"Never Synced" }}
+                        </div>
+                    </div>
+
+                    <a href="{% url 'Assets:monitor_list' %}"
+                       class="kt-btn kt-btn-light">
+
+                        <i class="ki-filled ki-arrow-left"></i>
+                        Back to Monitors
+
+                    </a>
+
+                </div>
+
+            </div>
+
+
+            <div class="border-t border-gray-200 my-5"></div>
+
+
+            <!-- HEADER SUMMARY -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+
+                <!-- SCREEN SIZE -->
+                <div class="kt-card">
+                    <div class="kt-card-content p-5">
+
+                        <div class="flex items-center justify-between mb-4">
+                            <span class="text-sm text-secondary font-medium">
+                                Screen Size
+                            </span>
+                            <i class="ki-filled ki-monitor text-xl text-primary"></i>
+                        </div>
+
+                        <div class="text-lg font-bold text-gray-900">
+
+                            {% if monitor.screen_size %}
+                                {{ monitor.screen_size }}″
+                            {% else %}
+                                —
+                            {% endif %}
+
+                        </div>
+
+                        <div class="text-xs text-secondary mt-1">
+                            Display size
+                        </div>
+
+                    </div>
+                </div>
+
+
+                <!-- MONITOR TYPE -->
+                <div class="kt-card">
+                    <div class="kt-card-content p-5">
+
+                        <div class="flex items-center justify-between mb-4">
+                            <span class="text-sm text-secondary font-medium">
+                                Monitor Type
+                            </span>
+                            <i class="ki-filled ki-screen text-xl text-primary"></i>
+                        </div>
+
+                        <div class="text-lg font-bold text-gray-900">
+                            {{ monitor.get_monitor_type_display }}
+                        </div>
+
+                        <div class="text-xs text-secondary mt-1">
+                            Display category
+                        </div>
+
+                    </div>
+                </div>
+
+
+                <!-- CONNECTION -->
+                <div class="kt-card">
+                    <div class="kt-card-content p-5">
+
+                        <div class="flex items-center justify-between mb-4">
+                            <span class="text-sm text-secondary font-medium">
+                                Connection
+                            </span>
+                            <i class="ki-filled ki-data text-xl text-primary"></i>
+                        </div>
+
+                        <div class="text-lg font-bold text-gray-900">
+                            {{ monitor.connection_type|default:"—" }}
+                        </div>
+
+                        <div class="text-xs text-secondary mt-1">
+                            Connection interface
+                        </div>
+
+                    </div>
+                </div>
+
+
+                <!-- HOSTNAME -->
+                <div class="kt-card">
+                    <div class="kt-card-content p-5">
+
+                        <div class="flex items-center justify-between mb-4">
+                            <span class="text-sm text-secondary font-medium">
+                                Connected System
+                            </span>
+                            <i class="ki-filled ki-laptop text-xl text-primary"></i>
+                        </div>
+
+                        <div class="text-lg font-bold text-gray-900 truncate">
+                            {{ monitor.hostname|default:"—" }}
+                        </div>
+
+                        <div class="text-xs text-secondary mt-1">
+                            Detected hostname
+                        </div>
+
+                    </div>
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- MAIN CONTENT -->
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-5 mb-5">
+
+
+        <!-- MONITOR HARDWARE INFORMATION -->
+        <div class="kt-card">
+
+            <div class="kt-card-header">
+
+                <h3 class="kt-card-title">
+                    <i class="ki-filled ki-information-2 text-primary mr-2"></i>
+                    Monitor Hardware Information
+                </h3>
+
+            </div>
+
+
+            <div class="kt-card-content p-5">
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-5">
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Monitor ID
+                        </div>
+                        <div class="font-semibold text-gray-800">
+                            {{ monitor.monitor_id }}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Monitor Type
+                        </div>
+                        <div class="font-semibold text-gray-800">
+                            {{ monitor.get_monitor_type_display }}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Manufacturer
+                        </div>
+                        <div class="font-semibold text-gray-800">
+                            {{ monitor.manufacturer|default:"—" }}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Manufacturer Code
+                        </div>
+                        <div class="font-semibold text-gray-800">
+                            {{ monitor.manufacturer_code|default:"—" }}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Model
+                        </div>
+                        <div class="font-semibold text-gray-800">
+                            {{ monitor.model|default:"—" }}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Product Code
+                        </div>
+                        <div class="font-semibold text-gray-800">
+                            {{ monitor.product_code|default:"—" }}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Serial Number
+                        </div>
+                        <div class="font-semibold text-gray-800 break-all">
+                            {{ monitor.serial_number|default:"—" }}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Screen Size
+                        </div>
+                        <div class="font-semibold text-gray-800">
+                            {% if monitor.screen_size %}
+                                {{ monitor.screen_size }} Inches
+                            {% else %}
+                                —
+                            {% endif %}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Connection Type
+                        </div>
+                        <div class="font-semibold text-gray-800">
+                            {{ monitor.connection_type|default:"—" }}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Monitor Hostname
+                        </div>
+                        <div class="font-semibold text-gray-800">
+                            {{ monitor.hostname|default:"—" }}
+                        </div>
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+
+        <!-- DISPLAY IDENTIFICATION -->
+        <div class="kt-card">
+
+            <div class="kt-card-header">
+
+                <h3 class="kt-card-title">
+                    <i class="ki-filled ki-screen text-primary mr-2"></i>
+                    Display Identification
+                </h3>
+
+            </div>
+
+
+            <div class="kt-card-content p-5">
+
+                <div class="mb-5">
+
+                    <div class="text-xs text-secondary mb-1">
+                        EDID Instance
+                    </div>
+
+                    <div class="font-semibold text-gray-900 break-all">
+                        {{ monitor.edid_instance|default:"—" }}
+                    </div>
+
+                </div>
+
+
+                <div class="border-t border-gray-200 pt-5">
+
+                    <div class="grid grid-cols-2 gap-5">
+
+                        <div>
+
+                            <div class="text-xs text-secondary mb-1">
+                                Monitor Database ID
+                            </div>
+
+                            <div class="font-semibold">
+                                {{ monitor.pk }}
+                            </div>
+
+                        </div>
+
+
+                        <div>
+
+                            <div class="text-xs text-secondary mb-1">
+                                Detection Type
+                            </div>
+
+                            <div class="font-semibold">
+                                Automatic Detection
+                            </div>
+
+                        </div>
+
+
+                        <div>
+
+                            <div class="text-xs text-secondary mb-1">
+                                Record Created
+                            </div>
+
+                            <div class="font-semibold">
+                                {{ monitor.created_at|date:"d M Y, h:i A" }}
+                            </div>
+
+                        </div>
+
+
+                        <div>
+
+                            <div class="text-xs text-secondary mb-1">
+                                Last Updated
+                            </div>
+
+                            <div class="font-semibold">
+                                {{ monitor.updated_at|date:"d M Y, h:i A" }}
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- ASSET INFORMATION -->
+    <div class="kt-card mb-5">
+
+        <div class="kt-card-header flex flex-wrap items-center justify-between gap-3">
+
+            <h3 class="kt-card-title">
+                <i class="ki-filled ki-delivery-3 text-primary mr-2"></i>
+                Asset & Purchase Information
+            </h3>
+
+            {% if asset %}
+
+                <button type="button"
+                        onclick="openAssetEditModal()"
+                        class="kt-btn kt-btn-sm kt-btn-light">
+
+                    <i class="ki-filled ki-pencil"></i>
+                    Edit Details
+
+                </button>
+
+            {% endif %}
+
+        </div>
+
+
+        <div class="kt-card-content p-5">
+
+            {% if asset %}
+
+                <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-5 gap-y-5">
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Asset Name
+                        </div>
+                        <div class="font-semibold text-sm">
+                            {{ asset.asset_name|default:"—" }}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Asset Category
+                        </div>
+                        <div class="font-semibold text-sm">
+                            {{ asset.category|default:"—" }}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Asset Tag
+                        </div>
+                        <div class="font-semibold text-sm">
+                            {{ asset.asset_tag|default:"Not Assigned" }}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Manufacturer
+                        </div>
+                        <div class="font-semibold text-sm">
+                            {{ monitor.manufacturer|default:"—" }}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Model
+                        </div>
+                        <div class="font-semibold text-sm">
+                            {{ monitor.model|default:"—" }}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Serial Number
+                        </div>
+                        <div class="font-semibold text-sm break-all">
+                            {{ monitor.serial_number|default:"—" }}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Purchase Date
+                        </div>
+                        <div class="font-semibold text-sm">
+                            {{ asset.purchase_date|date:"d M Y"|default:"—" }}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Purchase Cost
+                        </div>
+                        <div class="font-semibold text-sm">
+                            {% if asset.purchase_cost != None %}
+                                ₹ {{ asset.purchase_cost|floatformat:2 }}
+                            {% else %}
+                                —
+                            {% endif %}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Warranty Start
+                        </div>
+                        <div class="font-semibold text-sm">
+                            {{ asset.warranty_start|date:"d M Y"|default:"—" }}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Warranty End
+                        </div>
+                        <div class="font-semibold text-sm">
+                            {{ asset.warranty_end|date:"d M Y"|default:"—" }}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Location
+                        </div>
+                        <div class="font-semibold text-sm">
+                            {{ asset.location|default:"—" }}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Workstation
+                        </div>
+                        <div class="font-semibold text-sm">
+                            {{ asset.workstation|default:"—" }}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Day Project
+                        </div>
+                        <div class="font-semibold text-sm">
+                            {{ asset.assigned_day_project|default:"—" }}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Night Project
+                        </div>
+                        <div class="font-semibold text-sm">
+                            {{ asset.assigned_night_project|default:"—" }}
+                        </div>
+                    </div>
+
+
+                    <div>
+                        <div class="text-xs text-secondary mb-1">
+                            Asset Status
+                        </div>
+                        <div class="font-semibold text-sm">
+                            {{ asset.get_status_display }}
+                        </div>
+                    </div>
+
+
+                    <div class="col-span-2 md:col-span-3 xl:col-span-4">
+
+                        <div class="text-xs text-secondary mb-1">
+                            Description
+                        </div>
+
+                        <div class="text-sm text-gray-700">
+                            {{ asset.description|default:"—"|linebreaksbr }}
+                        </div>
+
+                    </div>
+
+                </div>
+
+            {% else %}
+
+                <div class="text-center py-10">
+
+                    <i class="ki-filled ki-information-2 text-4xl text-warning"></i>
+
+                    <div class="font-semibold mt-3">
+                        Asset Not Linked
+                    </div>
+
+                    <div class="text-sm text-secondary mt-1">
+                        This monitor has hardware information, but it is not
+                        connected to a central Asset record.
+                    </div>
+
+                    <div class="text-xs text-secondary mt-2">
+                        Link an existing Asset record before managing purchase
+                        and warranty information.
+                    </div>
+
+                </div>
+
+            {% endif %}
+
+        </div>
+
+    </div>
+
+
+    <!-- EDIT ASSET MODAL -->
+    {% if asset %}
+
+    <div id="assetEditModal"
+         class="hidden fixed inset-0 z-[9999] bg-black/50 items-center justify-center p-4"
+         role="dialog"
+         aria-modal="true"
+         aria-labelledby="assetEditModalTitle">
+
+        <div class="bg-white dark:bg-gray-900 rounded-xl shadow-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+
+            <!-- MODAL HEADER -->
+            <div class="flex items-center justify-between gap-3 p-5 border-b border-gray-200 dark:border-gray-700">
+
+                <div>
+
+                    <h3 id="assetEditModalTitle"
+                        class="text-lg font-bold text-gray-900 dark:text-white">
+
+                        Edit Asset & Purchase Information
+
+                    </h3>
+
+                    <p class="text-xs text-secondary mt-1">
+                        Update manually maintained monitor asset information.
+                    </p>
+
+                </div>
+
+
+                <button type="button"
+                        onclick="closeAssetEditModal()"
+                        class="kt-btn kt-btn-sm kt-btn-light"
+                        aria-label="Close">
+
+                    <i class="ki-filled ki-cross"></i>
+
+                </button>
+
+            </div>
+
+
+            <!-- FORM -->
+            <form method="POST"
+                  action="{% url 'Assets:update_monitor_asset' monitor.pk %}">
+
+                {% csrf_token %}
+
+                <div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+
+
+                    <div>
+
+                        <label class="block text-sm font-medium mb-1">
+                            Asset Name
+                        </label>
+
+                        <input name="asset_name"
+                               type="text"
+                               value="{{ asset.asset_name|default_if_none:'' }}"
+                               maxlength="200"
+                               required
+                               class="kt-input w-full">
+
+                    </div>
+
+
+                    <div>
+
+                        <label class="block text-sm font-medium mb-1">
+                            Asset Tag
+                        </label>
+
+                        <input name="asset_tag"
+                               type="text"
+                               value="{{ asset.asset_tag|default_if_none:'' }}"
+                               maxlength="50"
+                               placeholder="Example: ARS-M001"
+                               class="kt-input w-full">
+
+                        <p class="text-xs text-secondary mt-1">
+                            Enter a unique Asset Tag for this monitor. Leave blank if it has not
+                            been tagged yet.
+                        </p>
+
+                    </div>
+
+
+                    <div>
+
+                        <label class="block text-sm font-medium mb-1">
+                            Manufacturer
+                        </label>
+
+                        <input type="text"
+                               value="{{ monitor.manufacturer|default:'' }}"
+                               class="kt-input w-full"
+                               readonly
+                               disabled>
+
+                        <p class="text-xs text-secondary mt-1">
+                            Automatically detected hardware information.
+                        </p>
+
+                    </div>
+
+
+                    <div>
+
+                        <label class="block text-sm font-medium mb-1">
+                            Model
+                        </label>
+
+                        <input type="text"
+                               value="{{ monitor.model|default:'' }}"
+                               class="kt-input w-full"
+                               readonly
+                               disabled>
+
+                    </div>
+
+
+                    <div>
+
+                        <label class="block text-sm font-medium mb-1">
+                            Serial Number
+                        </label>
+
+                        <input type="text"
+                               value="{{ monitor.serial_number|default:'' }}"
+                               class="kt-input w-full"
+                               readonly
+                               disabled>
+
+                    </div>
+
+
+                    <div>
+
+                        <label class="block text-sm font-medium mb-1">
+                            Purchase Date
+                        </label>
+
+                        <input name="purchase_date"
+                               type="date"
+                               value="{{ asset.purchase_date|date:'Y-m-d' }}"
+                               class="kt-input w-full">
+
+                    </div>
+
+
+                    <div>
+
+                        <label class="block text-sm font-medium mb-1">
+                            Purchase Cost (₹)
+                        </label>
+
+                        <input name="purchase_cost"
+                               type="number"
+                               min="0"
+                               step="0.01"
+                               value="{{ asset.purchase_cost|default_if_none:'' }}"
+                               class="kt-input w-full">
+
+                    </div>
+
+
+                    <div>
+
+                        <label class="block text-sm font-medium mb-1">
+                            Warranty Start
+                        </label>
+
+                        <input name="warranty_start"
+                               type="date"
+                               value="{{ asset.warranty_start|date:'Y-m-d' }}"
+                               class="kt-input w-full">
+
+                    </div>
+
+
+                    <div>
+
+                        <label class="block text-sm font-medium mb-1">
+                            Warranty End
+                        </label>
+
+                        <input name="warranty_end"
+                               type="date"
+                               value="{{ asset.warranty_end|date:'Y-m-d' }}"
+                               class="kt-input w-full">
+
+                    </div>
+
+
+                    <!-- LOCATION -->
+                    <div>
+
+                        <label for="edit_location"
+                               class="block text-sm font-medium mb-1">
+                            Location / Floor
+                        </label>
+
+                        <select id="edit_location"
+                                name="location"
+                                class="kt-input w-full">
+
+                            <option value="">
+                                Select Location / Floor
+                            </option>
+
+                            {% for workstation in workstations %}
+
+                                <option value="{{ workstation.floor|default_if_none:'' }}"
+                                    {% if asset.location == workstation.floor %}selected{% endif %}>
+
+                                    {{ workstation.floor|default:"Unspecified Floor" }}
+
+                                </option>
+
+                            {% endfor %}
+
+                        </select>
+
+                    </div>
+
+
+                    <!-- WORKSTATION -->
+                    <div>
+
+                        <label for="edit_workstation"
+                               class="block text-sm font-medium mb-1">
+                            Workstation
+                        </label>
+
+                        <select id="edit_workstation"
+                                name="workstation"
+                                class="kt-input w-full">
+
+                            <option value="">
+                                Select Workstation
+                            </option>
+
+                            {% for workstation in workstations %}
+
+                                <option value="{{ workstation.workstation_code }}"
+                                        data-floor="{{ workstation.floor|default_if_none:'' }}"
+                                        {% if asset.workstation == workstation.workstation_code %}selected{% endif %}>
+
+                                    {{ workstation.workstation_code }}
+
+                                </option>
+
+                            {% endfor %}
+
+                            {% if asset.workstation and asset.workstation not in workstation_codes %}
+
+                                <option value="{{ asset.workstation }}" selected>
+                                    {{ asset.workstation }} (inactive / unavailable)
+                                </option>
+
+                            {% endif %}
+
+                        </select>
+
+                    </div>
+
+
+                    <!-- DAY PROJECT -->
+                    <div>
+
+                        <label for="edit_assigned_day_project"
+                               class="block text-sm font-medium mb-1">
+                            Day Project
+                        </label>
+
+                        <select id="edit_assigned_day_project"
+                                name="assigned_day_project"
+                                class="kt-input w-full">
+
+                            <option value="">
+                                Select Day Project
+                            </option>
+
+                        </select>
+
+                    </div>
+
+
+                    <!-- NIGHT PROJECT -->
+                    <div>
+
+                        <label for="edit_assigned_night_project"
+                               class="block text-sm font-medium mb-1">
+                            Night Project
+                        </label>
+
+                        <select id="edit_assigned_night_project"
+                                name="assigned_night_project"
+                                class="kt-input w-full">
+
+                            <option value="">
+                                Select Night Project
+                            </option>
+
+                        </select>
+
+                    </div>
+
+
+                    <!-- STATUS -->
+                    <div>
+
+                        <label class="block text-sm font-medium mb-1">
+                            Asset Status
+                        </label>
+
+                        <select name="status"
+                                class="kt-input w-full">
+
+                            {% for value, label in asset.STATUS_CHOICES %}
+
+                                <option value="{{ value }}"
+                                    {% if asset.status == value %}selected{% endif %}>
+
+                                    {{ label }}
+
+                                </option>
+
+                            {% endfor %}
+
+                        </select>
+
+                    </div>
+
+
+                    <!-- DESCRIPTION -->
+                    <div class="md:col-span-2">
+
+                        <label class="block text-sm font-medium mb-1">
+                            Description
+                        </label>
+
+                        <textarea name="description"
+                                  rows="3"
+                                  class="kt-input w-full">{{ asset.description|default_if_none:'' }}</textarea>
+
+                    </div>
+
+                </div>
+
+
+                <!-- MODAL FOOTER -->
+                <div class="flex justify-end gap-3 p-5 border-t border-gray-200 dark:border-gray-700">
+
+                    <button type="button"
+                            onclick="closeAssetEditModal()"
+                            class="kt-btn kt-btn-light">
+
+                        Cancel
+
+                    </button>
+
+
+                    <button type="submit"
+                            class="kt-btn kt-btn-primary">
+
+                        <i class="ki-filled ki-check"></i>
+                        Save Changes
+
+                    </button>
+
+                </div>
+
+            </form>
+
+        </div>
+
+    </div>
+
+    {% endif %}
+
+
+    <!-- WORKSTATION PROJECT DATA -->
+    {{ workstation_projects|json_script:"workstation-projects-data" }}
+
+	<!-- SYSTEM AUDIT -->
+    <div class="kt-card mb-5">
+
+        <div class="kt-card-header">
+
+            <h3 class="kt-card-title">
+                <i class="ki-filled ki-time text-primary mr-2"></i>
+                System Audit Information
+            </h3>
+
+        </div>
+
+
+        <div class="kt-card-content p-5">
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+
+
+                <div>
+
+                    <div class="text-xs text-secondary mb-1">
+                        Last Hardware Sync
+                    </div>
+
+                    <div class="font-semibold">
+                        {{ monitor.last_sync|date:"d M Y, h:i A"|default:"Never Synced" }}
+                    </div>
+
+                </div>
+
+
+                <div>
+
+                    <div class="text-xs text-secondary mb-1">
+                        Record Created
+                    </div>
+
+                    <div class="font-semibold">
+                        {{ monitor.created_at|date:"d M Y, h:i A" }}
+                    </div>
+
+                </div>
+
+
+                <div>
+
+                    <div class="text-xs text-secondary mb-1">
+                        Last Updated
+                    </div>
+
+                    <div class="font-semibold">
+                        {{ monitor.updated_at|date:"d M Y, h:i A" }}
+                    </div>
+
+                </div>
+
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+</div>
+
+</main>
+
+</div>
+
+
+<!-- MODAL JAVASCRIPT -->
+<script>
+
+function openAssetEditModal() {
+
+    const modal = document.getElementById('assetEditModal');
+
+    if (!modal) return;
+
+    modal.classList.add('show');
+
+    document.body.style.overflow = 'hidden';
+
+}
+
+
+function closeAssetEditModal() {
+
+    const modal = document.getElementById('assetEditModal');
+
+    if (!modal) return;
+
+    modal.classList.remove('show');
+
+    document.body.style.overflow = '';
+
+}
+
+
+// ============================================================
+// MODAL EVENTS
+// ============================================================
+
+document.addEventListener('keydown', function(event) {
+
+    if (event.key === 'Escape') {
+        closeAssetEditModal();
+    }
+
+});
+
+
+document.getElementById('assetEditModal')?.addEventListener(
+    'click',
+    function(event) {
+
+        if (event.target === this) {
+            closeAssetEditModal();
+        }
+
+    }
+);
+
+
+// ============================================================
+// LOCATION / WORKSTATION / PROJECT
+// ============================================================
+
+document.addEventListener('DOMContentLoaded', function() {
+
+    const locationSelect = document.getElementById('edit_location');
+
+    const workstationSelect = document.getElementById('edit_workstation');
+
+    const dayProjectSelect = document.getElementById(
+        'edit_assigned_day_project'
+    );
+
+    const nightProjectSelect = document.getElementById(
+        'edit_assigned_night_project'
+    );
+
+    const projectDataElement = document.getElementById(
+        'workstation-projects-data'
+    );
+
+
+    if (
+        !locationSelect ||
+        !workstationSelect ||
+        !dayProjectSelect ||
+        !nightProjectSelect ||
+        !projectDataElement
+    ) {
+        return;
+    }
+
+
+    // LOAD DJANGO PROJECT DATA
+
+    const workstationProjects = JSON.parse(
+        projectDataElement.textContent
+    );
+
+
+    // GET ALL WORKSTATIONS
+
+    const allWorkstations = Array.from(workstationSelect.options)
+
+        .filter(option => option.value && option.dataset.floor !== undefined)
+
+        .map(option => ({
+
+            code: option.value,
+
+            floor: option.dataset.floor,
+
+            label: option.textContent.trim()
+
+        }));
+
+
+    // INITIAL VALUES
+
+    const currentWorkstation = workstationSelect.value;
+
+    const currentWorkstationData = allWorkstations.find(
+        item => item.code === currentWorkstation
+    );
+
+    const initialFloor = locationSelect.value ||
+        currentWorkstationData?.floor || '';
+
+
+    // POPULATE LOCATIONS
+
+    const floors = [
+
+        ...new Set(
+
+            allWorkstations
+
+                .map(item => item.floor)
+
+                .filter(Boolean)
+
+        )
+
+    ];
+
+
+    locationSelect.innerHTML =
+        '<option value="">Select Location / Floor</option>';
+
+
+    floors.forEach(floor => {
+
+        const option = document.createElement('option');
+
+        option.value = floor;
+
+        option.textContent = floor;
+
+        locationSelect.appendChild(option);
+
+    });
+
+
+    if (initialFloor && !floors.includes(initialFloor)) {
+
+        const option = document.createElement('option');
+
+        option.value = initialFloor;
+
+        option.textContent = initialFloor + ' (unavailable)';
+
+        locationSelect.appendChild(option);
+
+    }
+
+
+    locationSelect.value = initialFloor;
+
+
+    // POPULATE WORKSTATIONS
+
+    function populateWorkstations(selectedCode = '') {
+
+        const selectedFloor = locationSelect.value;
+
+        workstationSelect.innerHTML =
+            '<option value="">Select Workstation</option>';
+
+
+        const matchingWorkstations = allWorkstations.filter(
+            item => item.floor === selectedFloor
+        );
+
+
+        matchingWorkstations.forEach(item => {
+
+            const option = document.createElement('option');
+
+            option.value = item.code;
+
+            option.textContent = item.code;
+
+            option.dataset.floor = item.floor;
+
+            workstationSelect.appendChild(option);
+
+        });
+
+
+        // PRESERVE UNAVAILABLE WORKSTATION
+
+        if (
+            selectedCode &&
+            !matchingWorkstations.some(
+                item => item.code === selectedCode
+            )
+        ) {
+
+            const oldOption = document.createElement('option');
+
+            oldOption.value = selectedCode;
+
+            oldOption.textContent = selectedCode + ' (unavailable)';
+
+            workstationSelect.appendChild(oldOption);
+
+        }
+
+
+        workstationSelect.value = selectedCode || '';
+
+    }
+
+
+    // PROJECT DROPDOWN
+
+    function populateProjectDropdown(selectElement, project, placeholder) {
+
+        selectElement.innerHTML = '';
+
+        const defaultOption = document.createElement('option');
+
+        defaultOption.value = '';
+
+        defaultOption.textContent = placeholder;
+
+        selectElement.appendChild(defaultOption);
+
+
+        if (project) {
+
+            const option = document.createElement('option');
+
+            option.value = project;
+
+            option.textContent = project;
+
+            option.selected = true;
+
+            selectElement.appendChild(option);
+
+        }
+
+    }
+
+
+    // UPDATE PROJECTS
+
+    function updateWorkstationProjects() {
+
+        const selectedWorkstation = workstationSelect.value;
+
+        const projects = workstationProjects[selectedWorkstation];
+
+
+        if (projects) {
+
+            populateProjectDropdown(
+                dayProjectSelect,
+                projects.day_project,
+                'Select Day Project'
+            );
+
+            populateProjectDropdown(
+                nightProjectSelect,
+                projects.night_project,
+                'Select Night Project'
+            );
+
+        } else {
+
+            populateProjectDropdown(
+                dayProjectSelect,
+                '',
+                'Select Day Project'
+            );
+
+            populateProjectDropdown(
+                nightProjectSelect,
+                '',
+                'Select Night Project'
+            );
+
+        }
+
+    }
+
+
+    // INITIAL LOAD
+
+    populateWorkstations(currentWorkstation);
+
+    updateWorkstationProjects();
+
+
+    // LOCATION CHANGE
+
+    locationSelect.addEventListener('change', function() {
+
+        populateWorkstations('');
+
+        updateWorkstationProjects();
+
+    });
+
+
+    // WORKSTATION CHANGE
+
+    workstationSelect.addEventListener('change', function() {
+
+        updateWorkstationProjects();
+
+    });
+
+});
+
+</script>
+
+
+<script src="{% static 'metronic/tailwind/dist/assets/js/layouts/demo1.js' %}"></script>

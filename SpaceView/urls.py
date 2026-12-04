@@ -17,5 +17,11 @@ urlpatterns = [
         views.edit_workstation,
         name="edit_workstation",
     ),    
+    
+    path(
+        "assign-project/",
+        views.assign_project,
+        name="assign_project"
+    ),    
 ]
 

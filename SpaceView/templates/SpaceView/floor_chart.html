@@ -394,6 +394,126 @@
         #saveSeatButton { background: #7c3aed; color: white; border-color: #7c3aed; }
         #editError { display: none; margin-top: 9px; color: #b91c1c; font-size: 12px; }
         #editError.visible { display: block; }
+
+        /* Project allocation */
+        #allocationToggleButton {
+            background: #0f766e;
+            color: #fff;
+            border-color: #0f766e;
+        }
+        #allocationToggleButton.active {
+            background: #115e59;
+            border-color: #115e59;
+        }
+        #allocationPanel {
+            display: none;
+            padding: 14px 18px;
+            border-bottom: 1px solid #dbeafe;
+            background: #f8fafc;
+        }
+        #allocationPanel.visible { display: block; }
+        .allocation-heading {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+        }
+        .allocation-heading strong { font-size: 14px; }
+        .allocation-heading small { color: #64748b; font-size: 12px; }
+        .allocation-controls {
+            display: grid;
+            grid-template-columns: auto minmax(180px, 1fr) auto auto;
+            gap: 10px;
+            align-items: center;
+        }
+        .shift-switch {
+            display: inline-flex;
+            gap: 4px;
+            padding: 4px;
+            border: 1px solid #d1d5db;
+            border-radius: 8px;
+            background: #e5e7eb;
+        }
+        .shift-switch button {
+            padding: 9px 13px;
+            border: 0;
+            border-radius: 6px;
+            background: transparent;
+            color: #374151;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 700;
+        }
+        .shift-switch button.active {
+            background: #fff;
+            color: #1d4ed8;
+            box-shadow: 0 1px 4px #00000020;
+        }
+        #allocationProject {
+            width: 100%;
+            min-width: 0;
+            padding: 10px 11px;
+            border: 1px solid #cbd5e1;
+            border-radius: 7px;
+            background: #fff;
+            color: #1f2937;
+            font-size: 13px;
+        }
+        .allocation-action {
+            padding: 10px 13px;
+            border: 1px solid #0f766e;
+            border-radius: 7px;
+            background: #0f766e;
+            color: #fff;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+        .allocation-action.secondary {
+            border-color: #cbd5e1;
+            background: #fff;
+            color: #475569;
+        }
+        .allocation-action:disabled { opacity: .5; cursor: not-allowed; }
+        #allocationStatus {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-top: 10px;
+            color: #475569;
+            font-size: 12px;
+        }
+        .workstation-marker.allocation-selected {
+            outline: 3px solid #f59e0b;
+            outline-offset: 3px;
+            transform: translate(-50%, -50%) scale(1.12);
+            z-index: 22;
+        }
+        .workstation-marker.has-day-project {
+            box-shadow: 0 0 0 2px #60a5fa, 0 3px 9px rgba(15,23,42,.28);
+        }
+        .workstation-marker.has-night-project {
+            border-bottom: 3px solid #7c3aed;
+        }
+        .project-tooltip-line {
+            display: block;
+            margin-top: 4px;
+            color: #fde68a;
+            font-size: 10px;
+            font-weight: 600;
+        }
+        @media (max-width: 760px) {
+            .allocation-controls { grid-template-columns: 1fr 1fr; }
+            .shift-switch { grid-column: 1 / -1; }
+            #allocationProject { grid-column: 1 / -1; }
+            .allocation-action { width: 100%; }
+        }
+
         @media (max-width: 600px) { .edit-grid { grid-template-columns: 1fr; } }
 
         @media (max-width: 600px) {
@@ -462,6 +582,7 @@
             <h3 id="mapTitle">Aura RCM Services — Vishwam Floor</h3>
 
             <div class="toolbar-actions">
+                <button type="button" id="allocationToggleButton" onclick="toggleAllocationMode()">Project Allocation</button>
                 <button type="button" id="editSeatTopButton" onclick="openEditSeatForm()" disabled>Edit Seat</button>
                 <button type="button" id="deleteSeatTopButton" class="delete-button" onclick="deleteSelectedSeat()" disabled>Delete Seat</button>
                 <button type="button" id="addSeatButton" onclick="toggleAddSeat()">+ Add Seat</button>
@@ -471,6 +592,28 @@
 
         <div id="placementMessage">
             Click on a workstation position to add a seat. Click Cancel Placement to stop.
+        </div>
+
+        <div id="allocationPanel">
+            <div class="allocation-heading">
+                <strong>Assign Project to Workstations</strong>
+                <small>Choose a shift and project, then click seats on the map to select multiple workstations.</small>
+            </div>
+            <div class="allocation-controls">
+                <div class="shift-switch" role="group" aria-label="Select shift">
+                    <button type="button" id="dayShiftButton" class="active" onclick="setAllocationShift('DAY')">☀ Day</button>
+                    <button type="button" id="nightShiftButton" onclick="setAllocationShift('NIGHT')">☾ Night</button>
+                </div>
+                <select id="allocationProject" aria-label="Select project">
+                    <option value="">Loading projects...</option>
+                </select>
+                <button type="button" class="allocation-action secondary" onclick="clearAllocationSelection()">Clear Selection</button>
+                <button type="button" class="allocation-action" id="assignProjectButton" onclick="submitProjectAllocation()" disabled>Assign Project</button>
+            </div>
+            <div id="allocationStatus">
+                <span id="allocationSelectionCount">0 workstations selected</span>
+                <span id="allocationHint">Project assignments are independent for Day and Night shifts.</span>
+            </div>
         </div>
 
         <div class="map-viewport" id="mapViewport">
@@ -555,8 +698,141 @@
     let addingSeat = false;
     let selectedSeatId = null;
 
+    // Project allocation state
+    const availableProjects = JSON.parse(
+        '{{ projects_json|default:"[]"|escapejs }}'
+    );
+    let allocationMode = false;
+    let allocationShift = "DAY";
+    let selectedWorkstationIds = new Set();
+
     function currentFloorCode() {
         return floors[currentFloor].code;
+    }
+
+
+    function initializeProjectDropdown() {
+        const dropdown = document.getElementById("allocationProject");
+        dropdown.innerHTML = '<option value="">Select a project</option>';
+
+        availableProjects.forEach(project => {
+            const option = document.createElement("option");
+            option.value = project;
+            option.textContent = project;
+            dropdown.appendChild(option);
+        });
+
+        if (!availableProjects.length) {
+            dropdown.innerHTML = '<option value="">No projects found in SecurityGroup</option>';
+        }
+    }
+
+    function toggleAllocationMode() {
+        allocationMode = !allocationMode;
+        addingSeat = false;
+        selectedSeatId = null;
+        selectedWorkstationIds.clear();
+
+        document.getElementById("allocationPanel").classList.toggle("visible", allocationMode);
+        document.getElementById("allocationToggleButton").classList.toggle("active", allocationMode);
+        document.getElementById("allocationToggleButton").textContent =
+            allocationMode ? "Close Allocation" : "Project Allocation";
+
+        updatePlacementButton();
+        closeSeatDetails();
+        updateAllocationSelection();
+        renderWorkstations();
+    }
+
+    function setAllocationShift(shift) {
+        allocationShift = shift;
+        document.getElementById("dayShiftButton").classList.toggle("active", shift === "DAY");
+        document.getElementById("nightShiftButton").classList.toggle("active", shift === "NIGHT");
+        updateAllocationSelection();
+        renderWorkstations();
+    }
+
+    function clearAllocationSelection() {
+        selectedWorkstationIds.clear();
+        updateAllocationSelection();
+        renderWorkstations();
+    }
+
+    function updateAllocationSelection() {
+        const count = selectedWorkstationIds.size;
+        document.getElementById("allocationSelectionCount").textContent =
+            `${count} workstation${count === 1 ? "" : "s"} selected`;
+        document.getElementById("assignProjectButton").disabled =
+            count === 0 || !document.getElementById("allocationProject").value;
+    }
+
+    async function submitProjectAllocation() {
+        const project = document.getElementById("allocationProject").value;
+        const ids = Array.from(selectedWorkstationIds);
+
+        if (!project) {
+            alert("Please select a project.");
+            return;
+        }
+        if (!ids.length) {
+            alert("Please select at least one workstation.");
+            return;
+        }
+
+        const button = document.getElementById("assignProjectButton");
+        button.disabled = true;
+        button.textContent = "Assigning...";
+
+        try {
+            const response = await fetch("{% url 'SpaceView:assign_project' %}", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": getCsrfToken()
+                },
+                credentials: "same-origin",
+                body: JSON.stringify({
+                    shift: allocationShift,
+                    project: project,
+                    workstation_ids: ids
+                })
+            });
+
+            const result = await response.json();
+
+            if (!response.ok || !result.success) {
+                alert(result.error || "Unable to assign the project.");
+                return;
+            }
+
+            // Update the local map data without reloading the floor plan.
+            existingWorkstations.forEach(ws => {
+                if (!selectedWorkstationIds.has(ws.id) &&
+                    !selectedWorkstationIds.has(Number(ws.id))) return;
+
+                if (allocationShift === "DAY") {
+                    ws.day_project = project;
+                } else {
+                    ws.night_project = project;
+                }
+            });
+
+            alert(result.message || "Project assigned successfully.");
+            selectedWorkstationIds.clear();
+            updateAllocationSelection();
+            renderWorkstations();
+
+            if (selectedSeatId !== null) {
+                const selected = getSelectedSeat();
+                if (selected) selectSeat(selected);
+            }
+        } catch (error) {
+            console.error(error);
+            alert("Unable to assign the project. Please check the server and try again.");
+        } finally {
+            button.textContent = "Assign Project";
+            updateAllocationSelection();
+        }
     }
 
     function showFloor(index) {
@@ -564,6 +840,8 @@
         zoomed = false;
         addingSeat = false;
         selectedSeatId = null;
+        selectedWorkstationIds.clear();
+        updateAllocationSelection();
 
         const image = document.getElementById("floorImage");
         const canvas = document.getElementById("mapCanvas");
@@ -644,6 +922,12 @@ function renderWorkstations() {
 
             const assets = Array.isArray(ws.assets) ? ws.assets : [];
             marker.classList.toggle("has-system", assets.length > 0);
+            marker.classList.toggle("has-day-project", !!ws.day_project);
+            marker.classList.toggle("has-night-project", !!ws.night_project);
+            marker.classList.toggle(
+                "allocation-selected",
+                selectedWorkstationIds.has(ws.id) || selectedWorkstationIds.has(Number(ws.id))
+            );
             marker.style.left = ws.x_position + "%";
             marker.style.top = ws.y_position + "%";
 
@@ -698,6 +982,18 @@ function renderWorkstations() {
                 tooltip.appendChild(emptyLine);
             }
 
+            if (ws.day_project || ws.night_project) {
+                const dayLine = document.createElement("span");
+                dayLine.className = "project-tooltip-line";
+                dayLine.textContent = "Day Project: " + (ws.day_project || "Not assigned");
+                tooltip.appendChild(dayLine);
+
+                const nightLine = document.createElement("span");
+                nightLine.className = "project-tooltip-line";
+                nightLine.textContent = "Night Project: " + (ws.night_project || "Not assigned");
+                tooltip.appendChild(nightLine);
+            }
+
             marker.appendChild(tooltip);
 
             if (String(ws.id) === String(selectedSeatId)) {
@@ -706,6 +1002,20 @@ function renderWorkstations() {
 
             marker.addEventListener("click", event => {
                 event.stopPropagation();
+
+                if (allocationMode) {
+                    if (selectedWorkstationIds.has(ws.id) ||
+                        selectedWorkstationIds.has(Number(ws.id))) {
+                        selectedWorkstationIds.delete(ws.id);
+                        selectedWorkstationIds.delete(Number(ws.id));
+                    } else {
+                        selectedWorkstationIds.add(ws.id);
+                    }
+                    updateAllocationSelection();
+                    renderWorkstations();
+                    return;
+                }
+
                 selectSeat(ws);
             });
 
@@ -739,6 +1049,22 @@ function selectSeat(ws) {
             ? "Assigned system(s)"
             : "No system assigned";
         assignedSystemDetails.appendChild(heading);
+
+        const projectInfo = document.createElement("div");
+        projectInfo.className = "asset-detail-card";
+        projectInfo.style.borderLeftColor = "#2563eb";
+        projectInfo.style.borderColor = "#bfdbfe";
+        projectInfo.style.background = "#eff6ff";
+
+        const dayProject = document.createElement("small");
+        dayProject.textContent = "Day Project: " + (ws.day_project || "Not assigned");
+        projectInfo.appendChild(dayProject);
+
+        const nightProject = document.createElement("small");
+        nightProject.textContent = "Night Project: " + (ws.night_project || "Not assigned");
+        projectInfo.appendChild(nightProject);
+
+        assignedSystemDetails.appendChild(projectInfo);
 
         assignedAssets.forEach(asset => {
             const card = document.createElement("div");
@@ -996,6 +1322,13 @@ function selectSeat(ws) {
             deleteButtons.forEach(button => button.disabled = !getSelectedSeat());
         }
     }
+
+    document.getElementById("allocationProject").addEventListener(
+        "change",
+        updateAllocationSelection
+    );
+
+    initializeProjectDropdown();
 
     document.getElementById("floorImage")
         .addEventListener("load", renderWorkstations);
